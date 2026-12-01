@@ -5,6 +5,9 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 
+/** 判定「通知擷取」與「收件匣匯入」為同一封簡訊的時間容許差（毫秒），見 [CapturedNotificationDao.countSameSms] */
+const val SAME_SMS_WINDOW_MS = 2 * 60 * 1000L
+
 @Dao
 interface CapturedNotificationDao {
 
@@ -94,6 +97,19 @@ interface CapturedNotificationDao {
     /** 刪除指定寄件人的所有本機擷取郵件（左滑刪除用） */
     @Query("DELETE FROM captured_notifications WHERE type = 'email' AND app = :app AND sender = :sender")
     fun deleteEmailConversation(sender: String, app: String)
+
+    /**
+     * 同一封簡訊會從兩條路進來：通知擷取（NotificationCaptureService）與收件匣匯入（SmsHelper）。
+     * 兩邊的 sender 不一定一樣（通知顯示聯絡人名稱、收件匣是號碼），時間也差幾秒
+     * （收件匣 date 是收到時間、通知 postTime 稍晚），所以用「內容相同＋時間相近」判斷同一封。
+     * 2026-12-02 實測：模擬器收第一封簡訊時兩邊各存一筆，詳情頁同一則出現兩次。
+     */
+    @Query("""
+        SELECT COUNT(*) FROM captured_notifications
+        WHERE app = '簡訊' AND content = :content
+          AND ABS(timestamp - :timestamp) <= :windowMs
+    """)
+    fun countSameSms(content: String, timestamp: Long, windowMs: Long): Int
 
     /** 檢查是否已有簡訊歷史（避免重複匯入） */
     @Query("SELECT COUNT(*) FROM captured_notifications WHERE app = '簡訊' AND packageName = 'sms_history'")

@@ -23,6 +23,7 @@ import com.frauddetector.adapter.MessageAdapter
 import com.frauddetector.data.AlertItem
 import com.frauddetector.db.AppDatabase
 import com.frauddetector.db.CapturedNotification
+import com.frauddetector.db.SAME_SMS_WINDOW_MS
 import com.frauddetector.service.RagDetector
 import com.frauddetector.service.SmsHelper
 import com.frauddetector.ui.SwipeToDeleteHelper
@@ -141,7 +142,9 @@ class MessagesFragment : Fragment() {
 
             // 若尚未匯入簡訊歷史 且 有 SMS 權限 → 匯入
             if (dao.getSmsHistoryCount() == 0 && hasSmsPermission(ctx)) {
+                // 跳過已經由通知擷取存過的同一封，否則第一次匯入時最新那封會出現兩次
                 val smsHistory = SmsHelper.getInboxMessages(ctx, 200)
+                    .filter { dao.countSameSms(it.content, it.timestamp, SAME_SMS_WINDOW_MS) == 0 }
                 if (smsHistory.isNotEmpty()) {
                     dao.insertAll(smsHistory)
                 }

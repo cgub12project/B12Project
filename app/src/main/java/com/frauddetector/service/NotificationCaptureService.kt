@@ -6,6 +6,7 @@ import android.service.notification.StatusBarNotification
 import android.util.Log
 import com.frauddetector.db.AppDatabase
 import com.frauddetector.db.CapturedNotification
+import com.frauddetector.db.SAME_SMS_WINDOW_MS
 import java.util.concurrent.Executors
 
 /**
@@ -184,9 +185,14 @@ class NotificationCaptureService : NotificationListenerService() {
     private fun save(notification: CapturedNotification) {
         executor.execute {
             try {
-                AppDatabase.getInstance(applicationContext)
-                    .capturedNotificationDao()
-                    .insert(notification)
+                val dao = AppDatabase.getInstance(applicationContext).capturedNotificationDao()
+                // 反方向的重複：收件匣匯入剛好先把這封讀進去了，通知才到
+                if (notification.app == "簡訊" &&
+                    dao.countSameSms(notification.content, notification.timestamp, SAME_SMS_WINDOW_MS) > 0) {
+                    Log.d(TAG, "Skip duplicate SMS already imported: ${notification.sender}")
+                    return@execute
+                }
+                dao.insert(notification)
                 Log.d(TAG, "Captured [${notification.app}] ${if (notification.groupName.isNotEmpty()) "(${notification.groupName}) " else ""}${notification.sender}: ${notification.content.take(50)}")
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to save notification", e)
